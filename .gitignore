@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Model checkpoints / trained weights (regenerable, can be large)
+*.pt
+*.pth
+*.ckpt
+
+# Local dataset cache (MOABB / MNE downloads BCI IV 2a here if redirected into repo)
+data/
+mne_data/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# NOTE: results/ is intentionally NOT ignored — metrics JSON and figures are committed.
