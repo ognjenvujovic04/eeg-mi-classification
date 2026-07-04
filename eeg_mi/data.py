@@ -173,3 +173,85 @@ def describe_dataset(dataset):
             }
         )
     return pd.DataFrame(rows)
+
+
+# --------------------------------------------------------------------------- #
+# Preprocessing / epoching for the classical baseline
+# --------------------------------------------------------------------------- #
+# MOABB labels the two BCI IV 2a sessions "0train" (session T) and "1test"
+# (session E). We normalise them to the neutral "train" / "eval" keys used by
+# the within-subject protocol (train on T, evaluate on E).
+SESSION_LABELS = {"0train": "train", "1test": "eval"}
+
+
+def _labels_from_events(events, event_id):
+    """Map MNE event codes to class indices in :data:`cfg.CLASS_NAMES` order.
+
+    MOABB annotates each cue with its class *name* (``left_hand`` ... ``tongue``).
+    ``mne.events_from_annotations`` assigns those names arbitrary integer codes;
+    here we translate each trial's code back to the fixed 0..3 label order used
+    everywhere downstream, so labels are consistent across subjects and bands.
+    """
+    import numpy as np
+
+    code_to_name = {code: name for name, code in event_id.items()}
+    return np.array(
+        [cfg.CLASS_NAMES.index(str(code_to_name[c])) for c in events[:, -1]]
+    )
+
+
+def _session_raws(subject):
+    """Load one subject and concatenate its runs into one ``Raw`` per session.
+
+    Returns ``{"0train": Raw, "1test": Raw}``. Runs within a session are simply
+    concatenated (they are consecutive recordings of the same session); the two
+    sessions are kept apart so the train/eval split never mixes them.
+    """
+    import mne
+
+    by_session = {}
+    for rec in load_raw_dataset(subject_ids=subject).datasets:
+        by_session.setdefault(str(rec.description["session"]), []).append(rec.raw)
+    return {
+        sess: mne.concatenate_raws([r.copy() for r in raws])
+        for sess, raws in by_session.items()
+    }
+
+
+def load_subject_filterbank(subject, bands=None, tmin=None, tmax=None):
+    """Filter-bank epochs for one subject — the input for FBCSP.
+
+    For every band in :data:`cfg.FILTER_BANK` (nine 4 Hz-wide bands over
+    4-40 Hz) the subject's data is band-passed and epoched, giving one stack of
+    trials per band. The raws are concatenated once per session and re-filtered
+    per band (the labels are identical across bands, so ``y`` is computed once).
+
+    Returns
+    -------
+    dict
+        ``{"train": (X_bands, y), "eval": (X_bands, y)}`` where ``X_bands`` is a
+        ``(n_bands, n_trials, 22, n_times)`` array.
+    """
+    import mne
+    import numpy as np
+
+    bands = cfg.FILTER_BANK if bands is None else bands
+    tmin = cfg.TRIAL_START_OFFSET_SEC if tmin is None else tmin
+    tmax = cfg.TRIAL_STOP_OFFSET_SEC if tmax is None else tmax
+
+    out = {}
+    for sess, raw in _session_raws(subject).items():
+        base = raw.copy().pick("eeg")
+        events, event_id = mne.events_from_annotations(base, verbose="ERROR")
+        band_stacks, y = [], None
+        for l_freq, h_freq in bands:
+            r = base.copy().filter(l_freq, h_freq, verbose="ERROR")
+            epochs = mne.Epochs(
+                r, events, event_id=event_id, tmin=tmin, tmax=tmax,
+                baseline=None, preload=True, verbose="ERROR",
+            )
+            band_stacks.append(epochs.get_data(copy=True).astype("float64"))
+            if y is None:
+                y = _labels_from_events(epochs.events, event_id)
+        out[SESSION_LABELS.get(sess, sess)] = (np.stack(band_stacks), y)
+    return out

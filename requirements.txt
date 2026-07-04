@@ -25,3 +25,4 @@ torch
 # Notebooks
 jupyter
 notebook
+tqdm
