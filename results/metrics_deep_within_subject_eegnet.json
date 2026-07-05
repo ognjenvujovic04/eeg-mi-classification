@@ -4,72 +4,72 @@
   "per_subject": [
     {
       "subject": 1,
-      "accuracy": 0.6562,
-      "macro_f1": 0.6477,
-      "weighted_f1": 0.6477,
-      "kappa": 0.5417
+      "accuracy": 0.7257,
+      "macro_f1": 0.714,
+      "weighted_f1": 0.714,
+      "kappa": 0.6343
     },
     {
       "subject": 2,
-      "accuracy": 0.5139,
-      "macro_f1": 0.5135,
-      "weighted_f1": 0.5135,
-      "kappa": 0.3519
+      "accuracy": 0.5382,
+      "macro_f1": 0.5401,
+      "weighted_f1": 0.5401,
+      "kappa": 0.3843
     },
     {
       "subject": 3,
-      "accuracy": 0.7743,
-      "macro_f1": 0.7735,
-      "weighted_f1": 0.7735,
-      "kappa": 0.6991
+      "accuracy": 0.7951,
+      "macro_f1": 0.7967,
+      "weighted_f1": 0.7967,
+      "kappa": 0.7269
     },
     {
       "subject": 4,
-      "accuracy": 0.5972,
-      "macro_f1": 0.5917,
-      "weighted_f1": 0.5917,
-      "kappa": 0.463
+      "accuracy": 0.6458,
+      "macro_f1": 0.6453,
+      "weighted_f1": 0.6453,
+      "kappa": 0.5278
     },
     {
       "subject": 5,
-      "accuracy": 0.6667,
-      "macro_f1": 0.6672,
-      "weighted_f1": 0.6672,
-      "kappa": 0.5556
+      "accuracy": 0.6701,
+      "macro_f1": 0.6657,
+      "weighted_f1": 0.6657,
+      "kappa": 0.5602
     },
     {
       "subject": 6,
-      "accuracy": 0.6007,
-      "macro_f1": 0.6005,
-      "weighted_f1": 0.6005,
-      "kappa": 0.4676
+      "accuracy": 0.6042,
+      "macro_f1": 0.6048,
+      "weighted_f1": 0.6048,
+      "kappa": 0.4722
     },
     {
       "subject": 7,
-      "accuracy": 0.6806,
-      "macro_f1": 0.6818,
-      "weighted_f1": 0.6818,
-      "kappa": 0.5741
+      "accuracy": 0.6944,
+      "macro_f1": 0.6953,
+      "weighted_f1": 0.6953,
+      "kappa": 0.5926
     },
     {
       "subject": 8,
-      "accuracy": 0.6875,
-      "macro_f1": 0.6873,
-      "weighted_f1": 0.6873,
-      "kappa": 0.5833
+      "accuracy": 0.7118,
+      "macro_f1": 0.7106,
+      "weighted_f1": 0.7106,
+      "kappa": 0.6157
     },
     {
       "subject": 9,
-      "accuracy": 0.7396,
-      "macro_f1": 0.7367,
-      "weighted_f1": 0.7367,
-      "kappa": 0.6528
+      "accuracy": 0.7083,
+      "macro_f1": 0.7042,
+      "weighted_f1": 0.7042,
+      "kappa": 0.6111
     }
   ],
   "mean": {
-    "accuracy": 0.6574,
-    "macro_f1": 0.6555,
-    "weighted_f1": 0.6555,
-    "kappa": 0.5432
+    "accuracy": 0.6771,
+    "macro_f1": 0.6752,
+    "weighted_f1": 0.6752,
+    "kappa": 0.5694
   }
 }
