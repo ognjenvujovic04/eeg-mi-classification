@@ -176,17 +176,26 @@ def _labels_from_events(events, event_id):
     )
 
 
-def _session_raws(subject):
+def _session_raws(subject, sessions=None):
     """Load one subject and concatenate its runs into one ``Raw`` per session.
 
-    Returns ``{"0train": Raw, "1test": Raw}``; the two sessions are kept apart so
-    the train/eval split never mixes them.
+    ``sessions`` optionally restricts to a subset of MOABB session keys
+    (``"0train"`` / ``"1test"``), so callers that only need one session (e.g.
+    :func:`load_loso_filterbank` pooling the *training* session of 8 subjects)
+    skip the other session entirely instead of paying its per-band filtering
+    cost for data that gets thrown away.
+
+    Returns ``{"0train": Raw, "1test": Raw}`` (or a subset); the two sessions
+    are kept apart so the train/eval split never mixes them.
     """
     import mne
 
     by_session = {}
     for rec in load_raw_dataset(subject_ids=subject).datasets:
-        by_session.setdefault(str(rec.description["session"]), []).append(rec.raw)
+        sess = str(rec.description["session"])
+        if sessions is not None and sess not in sessions:
+            continue
+        by_session.setdefault(sess, []).append(rec.raw)
     return {
         sess: mne.concatenate_raws([r.copy() for r in raws])
         for sess, raws in by_session.items()
@@ -215,47 +224,65 @@ def load_loso_filterbank(subject, bands=None, tmin=None, tmax=None):
     The returned train split is constructed by concatenating the per-subject
     training-session epochs from all subjects except ``subject``. The eval split
     is the held-out subject's evaluation-session epochs.
+
+    Memory note: each pooling subject's *training* session only is loaded (the
+    other 8 subjects' eval sessions are never needed here and would otherwise
+    double the filter-bank memory for no benefit), one subject at a time, so
+    peak memory stays close to the final pooled array size instead of also
+    holding all 8 subjects' raw filter-bank output simultaneously -- with 9
+    bands x ~280 trials x 22 channels x float64 per subject this otherwise
+    scales into several GB and can OOM on memory-constrained runtimes (e.g.
+    Colab's free tier).
     """
+    import gc
+
     train_subjects = [s for s in SUBJECTS if s != subject]
-
-    train_subject_sets = [
-        load_subject_filterbank(s, bands=bands, tmin=tmin, tmax=tmax)
-        for s in train_subjects
-    ]
-
     n_bands = len(cfg.FILTER_BANK if bands is None else bands)
-    train_bands = []
+
+    band_parts = [[] for _ in range(n_bands)]
     y_train_parts = []
-    for band_idx in range(n_bands):
-        band_trials = [
-            subject_data["train"][0][band_idx] for subject_data in train_subject_sets
-        ]
-        train_bands.append(np.concatenate(band_trials, axis=0))
-    for subject_data in train_subject_sets:
-        y_train_parts.append(subject_data["train"][1])
+    for s in train_subjects:
+        X_bands, y = load_subject_filterbank(
+            s, bands=bands, tmin=tmin, tmax=tmax, sessions=["0train"]
+        )["train"]
+        for band_idx in range(n_bands):
+            band_parts[band_idx].append(X_bands[band_idx])
+        y_train_parts.append(y)
+        del X_bands, y
+        gc.collect()
+
+    train_bands = [np.concatenate(parts, axis=0) for parts in band_parts]
+    del band_parts
+    gc.collect()
 
     return {
         "train": (
             np.stack(train_bands, axis=0),
             np.concatenate(y_train_parts, axis=0),
         ),
-        "eval": load_subject_filterbank(subject, bands=bands, tmin=tmin, tmax=tmax)[
-            "eval"
-        ],
+        "eval": load_subject_filterbank(
+            subject, bands=bands, tmin=tmin, tmax=tmax, sessions=["1test"]
+        )["eval"],
     }
 
 
-def load_subject_filterbank(subject, bands=None, tmin=None, tmax=None):
+def load_subject_filterbank(subject, bands=None, tmin=None, tmax=None, sessions=None):
     """Filter-bank epochs for one subject — the input for FBCSP.
 
     For every band in :data:`cfg.FILTER_BANK` the subject's data is band-passed
     and epoched, giving one stack of trials per band (``y`` is identical across
     bands, so it is computed once).
 
+    ``sessions`` optionally restricts processing to a subset of MOABB session
+    keys (``"0train"`` / ``"1test"``, see :func:`_session_raws`) so callers
+    that only need one session skip the (expensive, 9-band) filtering of the
+    other one entirely.
+
     Returns
     -------
     dict
-        ``{"train": (X_bands, y), "eval": (X_bands, y)}`` where ``X_bands`` is a
+        ``{"train": (X_bands, y), "eval": (X_bands, y)}`` (or a subset if
+        ``sessions`` was given) where ``X_bands`` is a
         ``(n_bands, n_trials, 22, n_times)`` array.
     """
     import mne
@@ -266,7 +293,7 @@ def load_subject_filterbank(subject, bands=None, tmin=None, tmax=None):
     tmax = cfg.CLASSICAL_TRIAL_STOP_SEC if tmax is None else tmax
 
     out = {}
-    for sess, raw in _session_raws(subject).items():
+    for sess, raw in _session_raws(subject, sessions=sessions).items():
         base = raw.copy().pick("eeg")
         events, event_id = mne.events_from_annotations(base, verbose="ERROR")
         band_stacks, y = [], None
