@@ -42,7 +42,7 @@ def make_classifier(model, valid_set, *, max_epochs, lr, weight_decay,
     """
     import torch
     from braindecode import EEGClassifier
-    from skorch.callbacks import EarlyStopping, LRScheduler
+    from skorch.callbacks import EarlyStopping, EpochScoring, LRScheduler
     from skorch.helper import predefined_split
     from torch.optim.lr_scheduler import ReduceLROnPlateau
 
@@ -59,6 +59,11 @@ def make_classifier(model, valid_set, *, max_epochs, lr, weight_decay,
         max_epochs=max_epochs,
         iterator_train__shuffle=True,
         callbacks=[
+            # Train-set accuracy, for training-curve plots (skorch tracks
+            # valid_acc by default but not train_acc).
+            ("train_acc",
+             EpochScoring("accuracy", name="train_acc", on_train=True,
+                         lower_is_better=False)),
             # Decay the LR when valid_loss plateaus.
             ("lr_scheduler",
              LRScheduler(policy=ReduceLROnPlateau, monitor="valid_loss",
@@ -119,3 +124,18 @@ def train_deep(train_set, eval_set, model_name, *, max_epochs=None, lr=None,
     )
     clf.fit(X_train, y=y_train)
     return clf
+
+
+def extract_history(clf):
+    """Per-epoch ``train``/``valid`` loss and accuracy from a fitted classifier.
+
+    Returns a list of plain-``dict`` rows (JSON-serialisable), one per epoch,
+    with keys ``epoch``, ``train_loss``, ``valid_loss``, ``train_acc``,
+    ``valid_acc`` — the shape :func:`eeg_mi.evaluate.save_history` and
+    :func:`eeg_mi.evaluate.plot_training_curves` expect.
+    """
+    keys = ("train_loss", "valid_loss", "train_acc", "valid_acc")
+    return [
+        {"epoch": int(row["epoch"]), **{k: float(row[k]) for k in keys}}
+        for row in clf.history
+    ]

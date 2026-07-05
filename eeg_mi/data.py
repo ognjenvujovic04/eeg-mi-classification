@@ -262,8 +262,8 @@ def load_subject_filterbank(subject, bands=None, tmin=None, tmax=None):
     import numpy as np
 
     bands = cfg.FILTER_BANK if bands is None else bands
-    tmin = cfg.TRIAL_START_OFFSET_SEC if tmin is None else tmin
-    tmax = cfg.TRIAL_STOP_OFFSET_SEC if tmax is None else tmax
+    tmin = cfg.CLASSICAL_TRIAL_START_SEC if tmin is None else tmin
+    tmax = cfg.CLASSICAL_TRIAL_STOP_SEC if tmax is None else tmax
 
     out = {}
     for sess, raw in _session_raws(subject).items():

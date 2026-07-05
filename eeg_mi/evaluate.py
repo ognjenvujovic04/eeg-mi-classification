@@ -81,6 +81,97 @@ def save_results(name, payload):
     return path
 
 
+def save_predictions(name, preds):
+    """Write ``{fold: (y_true, y_pred)}`` to ``results/preds/{name}.npz``.
+
+    Git-ignored: raw per-trial labels are regenerable from a rerun with the
+    fixed seed, so only the derived metrics/figures are committed.
+    """
+    folds = sorted(preds)
+    y_true = np.concatenate([np.asarray(preds[f][0]) for f in folds])
+    y_pred = np.concatenate([np.asarray(preds[f][1]) for f in folds])
+    fold = np.concatenate([np.full(len(preds[f][0]), f, dtype=int) for f in folds])
+    path = cfg.PREDS_DIR / f"{name}.npz"
+    np.savez(path, y_true=y_true, y_pred=y_pred, fold=fold)
+    return path
+
+
+def load_predictions(name):
+    """Load predictions written by :func:`save_predictions`."""
+    data = np.load(cfg.PREDS_DIR / f"{name}.npz")
+    y_true, y_pred, fold = data["y_true"], data["y_pred"], data["fold"]
+    return {int(f): (y_true[fold == f], y_pred[fold == f]) for f in np.unique(fold)}
+
+
+def save_history(name, histories):
+    """Write ``{fold: [per-epoch dict, ...]}`` to ``results/history/{name}.json``.
+
+    Git-ignored, same rationale as :func:`save_predictions`; the committed
+    training-curve figures are the artifact that matters for the report.
+    """
+    path = cfg.HISTORY_DIR / f"{name}.json"
+    path.write_text(json.dumps(histories, indent=2, default=_json_default))
+    return path
+
+
+def load_history(name):
+    """Load histories written by :func:`save_history` (fold keys cast to ``int``)."""
+    raw = json.loads((cfg.HISTORY_DIR / f"{name}.json").read_text())
+    return {int(k): v for k, v in raw.items()}
+
+
+def plot_training_curves(histories, ncols=3, figsize=None, suptitle=None):
+    """Grid of per-fold training curves: loss (left axis) + accuracy (right axis).
+
+    ``histories`` is ``{fold: [{"epoch", "train_loss", "valid_loss", "train_acc",
+    "valid_acc"}, ...]}`` (see :func:`eeg_mi.train.extract_history`). Train curves
+    are solid, validation curves dashed, one subplot per fold.
+    """
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+
+    folds = sorted(histories, key=int)
+    n = len(folds)
+    ncols = min(ncols, n)
+    nrows = -(-n // ncols)
+    figsize = figsize or (4.2 * ncols, 3.2 * nrows)
+    fig, axes = plt.subplots(nrows, ncols, figsize=figsize, squeeze=False)
+
+    for idx, fold in enumerate(folds):
+        ax = axes[idx // ncols][idx % ncols]
+        rows = histories[fold]
+        epochs = [r["epoch"] for r in rows]
+        ax.plot(epochs, [r["train_loss"] for r in rows], color="tab:blue", ls="-")
+        ax.plot(epochs, [r["valid_loss"] for r in rows], color="tab:blue", ls="--")
+        ax.set_ylabel("loss", color="tab:blue")
+        ax.tick_params(axis="y", labelcolor="tab:blue")
+        ax.set_xlabel("epoch")
+        ax.set_title(f"subject {fold}")
+
+        ax2 = ax.twinx()
+        ax2.plot(epochs, [r["train_acc"] for r in rows], color="tab:orange", ls="-")
+        ax2.plot(epochs, [r["valid_acc"] for r in rows], color="tab:orange", ls="--")
+        ax2.set_ylabel("accuracy", color="tab:orange")
+        ax2.tick_params(axis="y", labelcolor="tab:orange")
+        ax2.set_ylim(0, 1)
+
+    for idx in range(n, nrows * ncols):
+        axes[idx // ncols][idx % ncols].axis("off")
+
+    handles = [
+        Line2D([], [], color="tab:blue", ls="-", label="train loss"),
+        Line2D([], [], color="tab:blue", ls="--", label="valid loss"),
+        Line2D([], [], color="tab:orange", ls="-", label="train acc"),
+        Line2D([], [], color="tab:orange", ls="--", label="valid acc"),
+    ]
+    fig.legend(handles=handles, loc="upper center", ncol=4,
+              bbox_to_anchor=(0.5, 1.04), fontsize=9)
+    if suptitle:
+        fig.suptitle(suptitle, y=1.08)
+    fig.tight_layout()
+    return fig
+
+
 def _json_default(obj):
     if isinstance(obj, (np.integer,)):
         return int(obj)

@@ -18,8 +18,10 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = PROJECT_ROOT / "data"          # dataset cache (git-ignored)
 RESULTS_DIR = PROJECT_ROOT / "results"
 FIGURES_DIR = RESULTS_DIR / "figures"
+PREDS_DIR = RESULTS_DIR / "preds"          # per-run predictions (git-ignored)
+HISTORY_DIR = RESULTS_DIR / "history"      # per-epoch training histories (git-ignored)
 
-for _d in (DATA_DIR, RESULTS_DIR, FIGURES_DIR):
+for _d in (DATA_DIR, RESULTS_DIR, FIGURES_DIR, PREDS_DIR, HISTORY_DIR):
     _d.mkdir(parents=True, exist_ok=True)
 
 # Redirect MOABB/MNE downloads into DATA_DIR. MNE resolves the dataset path from
@@ -100,11 +102,19 @@ FILTER_BANK = [(low, low + 4.0) for low in range(4, 40, 4)]
 EMS_FACTOR_NEW = 1e-3
 EMS_INIT_BLOCK_SIZE = 1000
 
-# Motor-imagery window relative to the cue, in seconds. With MOABB's cue-aligned
-# events (cue at 2.0 s) this is [cue - 0.5 s, cue + 4.0 s] -> 1125 samples
-# (4.5 s) at 250 Hz.
+# Motor-imagery window for the DEEP pipeline (braindecode create_windows_from_events).
+# With MOABB's cue-aligned events (cue at 2.0 s) this is [cue - 0.5 s, cue + 4.0 s]
+# -> 1125 samples (4.5 s) at 250 Hz. NOTE: braindecode measures the start offset from
+# the annotated trial onset, so the -0.5 here is the standard 2a recipe.
 TRIAL_START_OFFSET_SEC = -0.5
 TRIAL_STOP_OFFSET_SEC = 4.0
+
+# Motor-imagery window for the CLASSICAL FBCSP pipeline (mne.Epochs tmin/tmax,
+# measured directly from the cue event). This is a clean post-cue MI window
+# [cue + 0.5 s, cue + 4.0 s]; unlike the deep offsets above it must NOT dip
+# before the cue, or the pre-cue baseline dilutes the CSP band-power features.
+CLASSICAL_TRIAL_START_SEC = 0.5
+CLASSICAL_TRIAL_STOP_SEC = 4.0
 
 # --------------------------------------------------------------------------- #
 # Deep-learning training defaults (EEGNet / ATCNet via braindecode EEGClassifier)

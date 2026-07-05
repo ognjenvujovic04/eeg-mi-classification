@@ -143,21 +143,23 @@ def loso_deep(model_name, subjects=None, *, n_runs=None, device=None,
 
     Returns
     -------
-    (pandas.DataFrame, dict)
-        A per-subject (held-out fold) metrics table and a
-        ``{subject: (y_true, y_pred)}`` dict of predictions.
+    (pandas.DataFrame, dict, dict)
+        A per-subject (held-out fold) metrics table, a
+        ``{subject: (y_true, y_pred)}`` dict of predictions, and a
+        ``{subject: [per-epoch dict, ...]}`` dict of training histories
+        (:func:`eeg_mi.train.extract_history`) for the kept (best) run.
     """
     import numpy as np
     import pandas as pd
     from tqdm.auto import tqdm
 
-    from eeg_mi.train import default_device, train_deep
+    from eeg_mi.train import default_device, extract_history, train_deep
 
     subjects = cfg.SUBJECTS if subjects is None else subjects
     n_runs = cfg.DEEP_N_RUNS if n_runs is None else n_runs
     device = default_device() if device is None else device
 
-    rows, preds = [], {}
+    rows, preds, histories = [], {}, {}
     bar = tqdm(subjects, desc=f"{model_name} (LOSO)", unit="subj")
     for s in bar:
         windows = load_loso_windows(s)
@@ -184,7 +186,7 @@ def loso_deep(model_name, subjects=None, *, n_runs=None, device=None,
             y_pred = np.asarray(clf.predict(X_eval))
             acc = float((y_pred == y_true).mean())
             if best is None or acc > best[0]:
-                best = (acc, y_pred)
+                best = (acc, y_pred, extract_history(clf))
             if verbose and n_runs > 1:
                 tqdm.write(f"  subject {s} run {run + 1}/{n_runs}: acc={acc:.3f}"
                            f"  (best {best[0]:.3f})")
@@ -193,12 +195,13 @@ def loso_deep(model_name, subjects=None, *, n_runs=None, device=None,
         metrics = classification_metrics(y_true, y_pred)
         rows.append({"subject": s, **metrics})
         preds[s] = (y_true, y_pred)
+        histories[s] = best[2]
         bar.set_postfix(subject=s, acc=f"{metrics['accuracy']:.3f}")
         if verbose:
             tqdm.write(f"subject {s}: acc={metrics['accuracy']:.3f}  "
                        f"macro-F1={metrics['macro_f1']:.3f}  kappa={metrics['kappa']:.3f}")
 
-    return pd.DataFrame(rows), preds
+    return pd.DataFrame(rows), preds, histories
 
 
 def within_subject_deep(model_name, subjects=None, *, n_runs=None, device=None,
@@ -229,36 +232,38 @@ def within_subject_deep(model_name, subjects=None, *, n_runs=None, device=None,
 
     Returns
     -------
-    (pandas.DataFrame, dict)
+    (pandas.DataFrame, dict, dict)
         A per-subject metrics table (``subject``, ``accuracy``, ``macro_f1``,
-        ``weighted_f1``, ``kappa``) and a ``{subject: (y_true, y_pred)}`` dict of
-        predictions for pooled confusion matrices.
+        ``weighted_f1``, ``kappa``), a ``{subject: (y_true, y_pred)}`` dict of
+        predictions for pooled confusion matrices, and a
+        ``{subject: [per-epoch dict, ...]}`` dict of training histories
+        (:func:`eeg_mi.train.extract_history`) for the kept (best) run.
     """
     import numpy as np
     import pandas as pd
     from tqdm.auto import tqdm
 
     from eeg_mi.data import load_subject_windows
-    from eeg_mi.train import default_device, train_deep
+    from eeg_mi.train import default_device, extract_history, train_deep
 
     subjects = cfg.SUBJECTS if subjects is None else subjects
     n_runs = cfg.DEEP_N_RUNS if n_runs is None else n_runs
     device = default_device() if device is None else device
 
-    rows, preds = [], {}
+    rows, preds, histories = [], {}, {}
     bar = tqdm(subjects, desc=f"{model_name} (within-subject)", unit="subj")
     for s in bar:
         windows = load_subject_windows(s)
         X_eval, y_true = windows["eval"]
 
-        best = None  # (accuracy, y_pred) of the best run so far
+        best = None  # (accuracy, y_pred, history) of the best run so far
         for run in range(n_runs):
             clf = train_deep(windows["train"], windows["eval"], model_name,
                              seed=run + 1, device=device, **train_kwargs)
             y_pred = np.asarray(clf.predict(X_eval))
             acc = float((y_pred == y_true).mean())
             if best is None or acc > best[0]:
-                best = (acc, y_pred)
+                best = (acc, y_pred, extract_history(clf))
             if verbose and n_runs > 1:
                 tqdm.write(f"  subject {s} run {run + 1}/{n_runs}: acc={acc:.3f}"
                            f"  (best {best[0]:.3f})")
@@ -267,9 +272,10 @@ def within_subject_deep(model_name, subjects=None, *, n_runs=None, device=None,
         metrics = classification_metrics(y_true, y_pred)
         rows.append({"subject": s, **metrics})
         preds[s] = (y_true, y_pred)
+        histories[s] = best[2]
         bar.set_postfix(subject=s, acc=f"{metrics['accuracy']:.3f}")
         if verbose:
             tqdm.write(f"subject {s}: acc={metrics['accuracy']:.3f}  "
                        f"macro-F1={metrics['macro_f1']:.3f}  kappa={metrics['kappa']:.3f}")
 
-    return pd.DataFrame(rows), preds
+    return pd.DataFrame(rows), preds, histories

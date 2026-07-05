@@ -31,3 +31,6 @@ Thumbs.db
 .vscode/
 
 # NOTE: results/ is intentionally NOT ignored — metrics JSON and figures are committed.
+# Regenerable per-run artifacts (raw labels + training histories); figures & metrics stay committed.
+results/preds/
+results/history/
