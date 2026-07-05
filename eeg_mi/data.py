@@ -14,6 +14,8 @@ Importing :mod:`eeg_mi.config` redirects the dataset cache into the repo-local
 
 from __future__ import annotations
 
+import numpy as np
+
 import eeg_mi.config as cfg  # noqa: F401  (import triggers the data-dir redirect)
 from eeg_mi.config import SUBJECTS
 
@@ -191,6 +193,58 @@ def _session_raws(subject):
     }
 
 
+def _make_stratified_train_valid_split(X, y, test_size=0.2, random_state=None):
+    """Create a clean train/validation split with class balance preserved."""
+    from sklearn.model_selection import train_test_split
+
+    X = np.asarray(X)
+    y = np.asarray(y)
+    X_train, X_valid, y_train, y_valid = train_test_split(
+        X,
+        y,
+        test_size=test_size,
+        random_state=random_state,
+        stratify=y,
+    )
+    return X_train, y_train, X_valid, y_valid
+
+
+def load_loso_filterbank(subject, bands=None, tmin=None, tmax=None):
+    """Pool the 8 training subjects for a leave-one-subject-out fold.
+
+    The returned train split is constructed by concatenating the per-subject
+    training-session epochs from all subjects except ``subject``. The eval split
+    is the held-out subject's evaluation-session epochs.
+    """
+    train_subjects = [s for s in SUBJECTS if s != subject]
+
+    train_subject_sets = [
+        load_subject_filterbank(s, bands=bands, tmin=tmin, tmax=tmax)
+        for s in train_subjects
+    ]
+
+    n_bands = len(cfg.FILTER_BANK if bands is None else bands)
+    train_bands = []
+    y_train_parts = []
+    for band_idx in range(n_bands):
+        band_trials = [
+            subject_data["train"][0][band_idx] for subject_data in train_subject_sets
+        ]
+        train_bands.append(np.concatenate(band_trials, axis=0))
+    for subject_data in train_subject_sets:
+        y_train_parts.append(subject_data["train"][1])
+
+    return {
+        "train": (
+            np.stack(train_bands, axis=0),
+            np.concatenate(y_train_parts, axis=0),
+        ),
+        "eval": load_subject_filterbank(subject, bands=bands, tmin=tmin, tmax=tmax)[
+            "eval"
+        ],
+    }
+
+
 def load_subject_filterbank(subject, bands=None, tmin=None, tmax=None):
     """Filter-bank epochs for one subject — the input for FBCSP.
 
@@ -241,6 +295,29 @@ def _standardize_train_test(x_train, x_test):
     std = x_train.std(axis=0)                   # population std (ddof=0)
     std = np.where(std == 0.0, 1.0, std)
     return (x_train - mean) / std, (x_test - mean) / std
+
+
+def load_loso_windows(subject, tmin=None, tmax=None, standardize=True):
+    """Leave-one-subject-out windows pooled from the 8 training subjects."""
+    train_subjects = [s for s in SUBJECTS if s != subject]
+
+    train_sets = [
+        load_subject_windows(s, tmin=tmin, tmax=tmax, standardize=False)
+        for s in train_subjects
+    ]
+    X_train = np.concatenate([s["train"][0] for s in train_sets], axis=0)
+    y_train = np.concatenate([s["train"][1] for s in train_sets], axis=0)
+    X_eval, y_eval = load_subject_windows(
+        subject, tmin=tmin, tmax=tmax, standardize=False
+    )["eval"]
+
+    if standardize:
+        X_train, X_eval = _standardize_train_test(X_train, X_eval)
+
+    return {
+        "train": (X_train.astype("float32"), y_train.astype("int64")),
+        "eval": (X_eval.astype("float32"), y_eval.astype("int64")),
+    }
 
 
 def load_subject_windows(subject, tmin=None, tmax=None, standardize=True):

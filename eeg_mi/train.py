@@ -76,14 +76,15 @@ def make_classifier(model, valid_set, *, max_epochs, lr, weight_decay,
 
 def train_deep(train_set, eval_set, model_name, *, max_epochs=None, lr=None,
                weight_decay=None, batch_size=None, patience=None, seed=None,
-               device=None):
+               device=None, valid_set=None):
     """Build, seed and fit a deep model on session T, validating on session E.
 
     ``train_set`` / ``eval_set`` are ``(X, y)`` array tuples from
     :func:`eeg_mi.data.load_subject_windows` (``X`` shaped ``(n_trials, 22, 1125)``).
-    Validation / checkpointing happen on ``eval_set``, so the fitted classifier
-    already carries its best-accuracy weights. All hyper-parameters default to
-    the ``DEEP_*`` values in :mod:`eeg_mi.config`.
+    Validation / checkpointing happen on ``valid_set`` when supplied, otherwise
+    on ``eval_set`` so the fitted classifier already carries its best-accuracy
+    weights. All hyper-parameters default to the ``DEEP_*`` values in
+    :mod:`eeg_mi.config`.
 
     Returns
     -------
@@ -107,9 +108,12 @@ def train_deep(train_set, eval_set, model_name, *, max_epochs=None, lr=None,
     n_chans, n_times = X_train.shape[1], X_train.shape[2]
     model = build_deep_model(model_name, n_chans=n_chans, n_times=n_times)
 
-    valid_set = Dataset(X_eval, y_eval)
+    if valid_set is None:
+        valid_set = (X_eval, y_eval)
+    X_valid, y_valid = valid_set
+    valid_dataset = Dataset(X_valid, y_valid)
     clf = make_classifier(
-        model, valid_set, max_epochs=max_epochs, lr=lr,
+        model, valid_dataset, max_epochs=max_epochs, lr=lr,
         weight_decay=weight_decay, batch_size=batch_size, patience=patience,
         device=device,
     )
