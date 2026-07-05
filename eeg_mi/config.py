@@ -84,21 +84,43 @@ EOG_CHANNELS = ["EOG1", "EOG2", "EOG3"]
 STIM_CHANNEL = "STI"
 
 # --------------------------------------------------------------------------- #
-# Preprocessing / epoching (used by later commits; kept here as the single home)
+# Preprocessing / epoching
 # --------------------------------------------------------------------------- #
-# Broadband filter for the deep models.
+# Broadband filter for the *classical* CSP fallback. The deep pipeline
+# (load_subject_windows) deliberately does NOT band-pass — it feeds the raw
+# broadband signal and lets the network learn its own filters.
 BANDPASS = (4.0, 40.0)                     # (l_freq, h_freq) [Hz]
 
 # Filter bank for FBCSP (classical baseline): 4 Hz-wide bands over 4-40 Hz.
 FILTER_BANK = [(low, low + 4.0) for low in range(4, 40, 4)]
 
 # Exponential-moving-standardization factor (braindecode default style).
+# Kept for the data-exploration notebook; the deep pipeline uses per-channel
+# z-score standardisation instead.
 EMS_FACTOR_NEW = 1e-3
 EMS_INIT_BLOCK_SIZE = 1000
 
-# Motor-imagery window relative to the cue, in seconds.
-TRIAL_START_OFFSET_SEC = 0.5
+# Motor-imagery window relative to the cue, in seconds. With MOABB's cue-aligned
+# events (cue at 2.0 s) this is [cue - 0.5 s, cue + 4.0 s] -> 1125 samples
+# (4.5 s) at 250 Hz.
+TRIAL_START_OFFSET_SEC = -0.5
 TRIAL_STOP_OFFSET_SEC = 4.0
+
+# --------------------------------------------------------------------------- #
+# Deep-learning training defaults (EEGNet / ATCNet via braindecode EEGClassifier)
+# --------------------------------------------------------------------------- #
+DEEP_MAX_EPOCHS = 500
+DEEP_PATIENCE = 100         # EarlyStopping patience (epochs w/o valid-ACC gain)
+DEEP_N_RUNS = 1             # independent runs per subject; keep the best
+DEEP_BATCH_SIZE = 64
+DEEP_LR = 1e-3
+DEEP_WEIGHT_DECAY = 0.0
+
+# ReduceLROnPlateau schedule: decay the LR by DEEP_LR_FACTOR after
+# DEEP_LR_PATIENCE epochs without a valid-LOSS gain, down to DEEP_LR_MIN.
+DEEP_LR_FACTOR = 0.9
+DEEP_LR_PATIENCE = 20
+DEEP_LR_MIN = 1e-4
 
 # --------------------------------------------------------------------------- #
 # Reproducibility

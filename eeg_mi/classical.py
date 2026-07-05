@@ -1,15 +1,12 @@
-"""Classical motor-imagery baseline for BCI IV 2a.
+"""Classical FBCSP + SVM baseline for BCI IV 2a.
 
-**FBCSP + SVM**, built entirely on ``mne.decoding.CSP`` and ``scikit-learn`` (no
-re-implemented models). It is the main classical baseline and the method that
-won the original BCI Competition IV 2a: a **filter bank** (nine 4 Hz bands over
-4-40 Hz) with an independent CSP per band; the per-band log-variance features are
-concatenated and fed to an RBF-kernel SVM whose ``C`` / ``gamma`` are chosen by
-cross-validation on the training session only.
+Built on ``mne.decoding.CSP`` + ``scikit-learn`` (no re-implemented models): a
+**filter bank** (nine 4 Hz bands over 4-40 Hz) with an independent CSP per band;
+the per-band log-variance features are concatenated and fed to an RBF-kernel SVM
+whose ``C`` / ``gamma`` are cross-validated on the training session only.
 
-CSP is fit on the **training session only** and merely *applied* to the eval
-session, so no information crosses the train/eval boundary (see the data-leakage
-checklist in ``claude_context/eeg-ml-notes.md``).
+CSP is fit on the train session and merely *applied* to eval, so no information
+crosses the train/eval boundary.
 """
 
 from __future__ import annotations
@@ -25,12 +22,9 @@ import eeg_mi.config as cfg
 
 
 def _make_csp(n_components):
-    """A multiclass CSP producing log-variance features.
-
-    ``reg="ledoit_wolf"`` shrinks the covariance estimates, which matters with
-    2a's small per-class training sets; ``log=True`` returns the log-variance of
-    each spatially filtered component (approximately Gaussian, so it suits LDA).
-    """
+    """Multiclass CSP producing log-variance features. ``reg="ledoit_wolf"``
+    shrinks the covariance estimates (2a's per-class sets are small); ``log=True``
+    returns per-component log-variance."""
     return CSP(n_components=n_components, reg="ledoit_wolf", log=True,
                norm_trace=False)
 

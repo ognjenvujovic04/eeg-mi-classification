@@ -1,19 +1,15 @@
-"""Data loading for BCI IV 2a.
+"""Data loading and preprocessing for BCI IV 2a.
 
-This module currently exposes the *raw* loader used by the data-exploration
-notebook. Preprocessing (band-pass, standardization, windowing) and the
-train/eval session split are added in later commits.
+Three entry points, from light to heavy:
 
-The raw loader goes straight through **MOABB** (``BNCI2014_001.get_data``),
-which downloads and caches the recordings and hands back plain MNE ``Raw``
-objects. The download location is redirected to the repo-local ``data/`` folder
-by importing :mod:`eeg_mi.config`.
+* :func:`load_raw_dataset` — raw MNE ``Raw`` objects via MOABB, for the
+  exploration notebook. Stays off braindecode/torch so 01_data runs before the
+  deep stack is installed.
+* :func:`load_subject_filterbank` — filter-bank epochs for the classical FBCSP.
+* :func:`load_subject_windows` — epoched windows for the deep models.
 
-We deliberately do *not* go through braindecode here: importing braindecode
-pulls in torch (and torchaudio), which the data-exploration notebook does not
-need. Keeping exploration on the lightweight MOABB/MNE path means 01_data runs
-top-to-bottom even before the deep-learning stack is installed. The later
-windowing step (a separate commit) is where braindecode enters.
+Importing :mod:`eeg_mi.config` redirects the dataset cache into the repo-local
+``data/`` folder.
 """
 
 from __future__ import annotations
@@ -23,13 +19,8 @@ from eeg_mi.config import SUBJECTS
 
 
 class _Recording:
-    """One ``(subject, session, run)`` recording.
-
-    Exposes the same two attributes the exploration notebook reads off a
-    braindecode dataset element: an MNE ``Raw`` via ``.raw`` and a metadata
-    ``pandas.Series`` via ``.description`` (keys ``subject`` / ``session`` /
-    ``run``).
-    """
+    """One ``(subject, session, run)`` recording: an MNE ``Raw`` via ``.raw``
+    and a metadata ``pandas.Series`` via ``.description``."""
 
     def __init__(self, raw, description):
         self.raw = raw
@@ -37,13 +28,8 @@ class _Recording:
 
 
 class RawRecordings:
-    """A thin concatenation of :class:`_Recording` objects.
-
-    Mirrors the small slice of braindecode's ``BaseConcatDataset`` API that the
-    exploration notebook uses, namely a ``.datasets`` list whose elements expose
-    ``.raw`` and ``.description``. This lets the notebook stay unchanged whether
-    the raw data arrives via MOABB (here) or braindecode (later steps).
-    """
+    """A ``.datasets`` list of :class:`_Recording` objects, mirroring the slice
+    of braindecode's ``BaseConcatDataset`` API the exploration notebook uses."""
 
     def __init__(self, datasets):
         self.datasets = datasets
@@ -53,27 +39,22 @@ class RawRecordings:
 
 
 def ensure_dataset_downloaded(subject_ids=None, verbose=True):
-    """Download the BCI IV 2a cache into ``data/`` if it is not already present.
+    """Download the BCI IV 2a cache into ``data/`` if not already present.
 
-    Idempotent: subjects whose ``.mat`` files are already cached are skipped, so
-    the *first* run downloads the full ~500 MB dataset and every later run (and
-    the defense's "Restart & Run All") finds it on disk and downloads nothing.
-
-    Files land under :data:`eeg_mi.config.DATA_DIR` thanks to the env-var
-    redirect and the MOABB Windows drive-letter fix installed in
-    :mod:`eeg_mi.config`.
+    Idempotent: subjects with cached ``.mat`` files are skipped, so "Restart &
+    Run All" downloads nothing after the first ~500 MB fetch.
 
     Parameters
     ----------
     subject_ids : int | list[int] | None
         Subject(s) to ensure. ``None`` covers all 9 subjects.
     verbose : bool
-        Print a one-line-per-subject cached / downloading progress report.
+        Print a one-line-per-subject progress report.
 
     Returns
     -------
     pathlib.Path
-        :data:`eeg_mi.config.DATA_DIR`, now containing the requested subjects.
+        :data:`eeg_mi.config.DATA_DIR`.
     """
     from moabb.datasets import BNCI2014_001
 
@@ -118,10 +99,8 @@ def load_raw_dataset(subject_ids=None):
     Returns
     -------
     RawRecordings
-        A concatenation of per-(subject, session, run) recordings. Each element
-        exposes an MNE ``Raw`` via ``.raw`` and metadata via ``.description``
-        (``subject`` / ``session`` / ``run``). Reads straight from the cache in
-        ``data/`` (run :func:`ensure_dataset_downloaded` first).
+        Per-(subject, session, run) recordings read from the ``data/`` cache
+        (run :func:`ensure_dataset_downloaded` first).
     """
     import pandas as pd
     from moabb.datasets import BNCI2014_001
@@ -149,12 +128,8 @@ def load_raw_dataset(subject_ids=None):
 
 
 def describe_dataset(dataset):
-    """Return a tidy per-recording summary table of a raw ``MOABBDataset``.
-
-    One row per (subject, session, run): channel count, sampling rate, duration
-    and number of cue annotations. Handy for a quick structural sanity check in
-    the notebook.
-    """
+    """Per-recording summary table: one row per (subject, session, run) with
+    channel count, sampling rate, duration and cue-annotation count."""
     import pandas as pd
 
     rows = []
@@ -187,10 +162,9 @@ SESSION_LABELS = {"0train": "train", "1test": "eval"}
 def _labels_from_events(events, event_id):
     """Map MNE event codes to class indices in :data:`cfg.CLASS_NAMES` order.
 
-    MOABB annotates each cue with its class *name* (``left_hand`` ... ``tongue``).
-    ``mne.events_from_annotations`` assigns those names arbitrary integer codes;
-    here we translate each trial's code back to the fixed 0..3 label order used
-    everywhere downstream, so labels are consistent across subjects and bands.
+    ``mne.events_from_annotations`` assigns arbitrary integer codes to the cue
+    names; this translates each trial's code back to the fixed 0..3 order so
+    labels are consistent across subjects and bands.
     """
     import numpy as np
 
@@ -203,9 +177,8 @@ def _labels_from_events(events, event_id):
 def _session_raws(subject):
     """Load one subject and concatenate its runs into one ``Raw`` per session.
 
-    Returns ``{"0train": Raw, "1test": Raw}``. Runs within a session are simply
-    concatenated (they are consecutive recordings of the same session); the two
-    sessions are kept apart so the train/eval split never mixes them.
+    Returns ``{"0train": Raw, "1test": Raw}``; the two sessions are kept apart so
+    the train/eval split never mixes them.
     """
     import mne
 
@@ -221,10 +194,9 @@ def _session_raws(subject):
 def load_subject_filterbank(subject, bands=None, tmin=None, tmax=None):
     """Filter-bank epochs for one subject — the input for FBCSP.
 
-    For every band in :data:`cfg.FILTER_BANK` (nine 4 Hz-wide bands over
-    4-40 Hz) the subject's data is band-passed and epoched, giving one stack of
-    trials per band. The raws are concatenated once per session and re-filtered
-    per band (the labels are identical across bands, so ``y`` is computed once).
+    For every band in :data:`cfg.FILTER_BANK` the subject's data is band-passed
+    and epoched, giving one stack of trials per band (``y`` is identical across
+    bands, so it is computed once).
 
     Returns
     -------
@@ -255,3 +227,91 @@ def load_subject_filterbank(subject, bands=None, tmin=None, tmax=None):
                 y = _labels_from_events(epochs.events, event_id)
         out[SESSION_LABELS.get(sess, sess)] = (np.stack(band_stacks), y)
     return out
+
+
+# --------------------------------------------------------------------------- #
+# Preprocessing / windowing for the deep models (EEGNet, ATCNet)
+# --------------------------------------------------------------------------- #
+def _standardize_train_test(x_train, x_test):
+    """Per-(channel, timepoint) z-score using **training** statistics, applied to
+    both sessions (zero-variance columns keep scale 1)."""
+    import numpy as np
+
+    mean = x_train.mean(axis=0)                 # (n_chans, n_times)
+    std = x_train.std(axis=0)                   # population std (ddof=0)
+    std = np.where(std == 0.0, 1.0, std)
+    return (x_train - mean) / std, (x_test - mean) / std
+
+
+def load_subject_windows(subject, tmin=None, tmax=None, standardize=True):
+    """Epoched deep-model input for one subject.
+
+    1. **Pick** the 22 EEG channels (drop the 3 EOG + stim channels).
+    2. **No band-pass** — the network learns its own spectral filters.
+    3. **Epoch** the MI window ``[cue - 0.5 s, cue + 4.0 s]`` = 1125 samples via
+       ``create_windows_from_events``.
+    4. **Per-channel z-score** fit on the train session, applied to both
+       (:func:`_standardize_train_test`).
+
+    Returns plain numpy arrays so they plug straight into ``EEGClassifier.fit``
+    and the test-session validation split — see :func:`eeg_mi.train.train_deep`.
+
+    Parameters
+    ----------
+    subject : int
+        Subject id (1-9).
+    tmin, tmax : float | None
+        MI window start/stop in seconds relative to the cue; default
+        :data:`cfg.TRIAL_START_OFFSET_SEC` (-0.5) / :data:`cfg.TRIAL_STOP_OFFSET_SEC` (4.0).
+    standardize : bool
+        Apply the per-channel z-score. Default True.
+
+    Returns
+    -------
+    dict
+        ``{"train": (X, y), "eval": (X, y)}`` with ``X`` shaped
+        ``(n_trials, 22, 1125)`` float32 and ``y`` int64 in ``cfg.CLASS_NAMES`` order.
+    """
+    import numpy as np
+    from braindecode.datasets import MOABBDataset
+    from braindecode.preprocessing import (
+        Preprocessor,
+        create_windows_from_events,
+        preprocess,
+    )
+
+    tmin = cfg.TRIAL_START_OFFSET_SEC if tmin is None else tmin
+    tmax = cfg.TRIAL_STOP_OFFSET_SEC if tmax is None else tmax
+
+    dataset = MOABBDataset(dataset_name=cfg.DATASET_NAME, subject_ids=[subject])
+
+    # Keep only the 22 EEG channels (drop the 3 EOG + stim channels); no filter.
+    preprocess(dataset, [Preprocessor("pick_types", eeg=True, eog=False, stim=False)])
+
+    sfreq = dataset.datasets[0].raw.info["sfreq"]
+    # Window = [cue + tmin, cue + tmax]. Each trial is annotated with a 4 s
+    # duration, so the stop offset is measured from the trial end (cue + 4 s):
+    # start = round(-0.5 * 250) = -125, stop = 0  ->  length 1125 samples.
+    start_offset = int(round(tmin * sfreq))
+    stop_offset = int(round((tmax - cfg.TRIAL_STOP_OFFSET_SEC) * sfreq))
+    windows = create_windows_from_events(
+        dataset,
+        trial_start_offset_samples=start_offset,
+        trial_stop_offset_samples=stop_offset,
+        preload=True,
+    )
+
+    sessions = {}
+    for sess, ws in windows.split("session").items():
+        X = np.stack([x for x, _, _ in ws]).astype("float32")   # (n_trials, 22, 1125)
+        y = np.asarray([yy for _, yy, _ in ws], dtype="int64")
+        sessions[SESSION_LABELS.get(sess, sess)] = (X, y)
+
+    if standardize and "train" in sessions and "eval" in sessions:
+        Xtr, ytr = sessions["train"]
+        Xte, yte = sessions["eval"]
+        Xtr, Xte = _standardize_train_test(Xtr, Xte)
+        sessions["train"] = (Xtr.astype("float32"), ytr)
+        sessions["eval"] = (Xte.astype("float32"), yte)
+
+    return sessions

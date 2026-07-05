@@ -1,8 +1,10 @@
 # EEG motor imagery classification — BCI Competition IV dataset 2a
 # Python 3.10–3.11 recommended.
 #
-# PyTorch: install with CUDA wheels FIRST (not from this file), e.g. for CUDA 12.1:
-#   pip install torch --index-url https://download.pytorch.org/whl/cu121
+# PyTorch: install with CUDA wheels FIRST (not from this file), e.g. for CUDA 12.4:
+#   pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu124
+# torchaudio is required by recent braindecode and its version MUST match torch
+# (torch 2.6.0 -> torchaudio 2.6.0), or braindecode fails to import.
 # Then: pip install -r requirements.txt
 
 # Core scientific stack
