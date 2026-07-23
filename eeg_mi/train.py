@@ -4,8 +4,10 @@ One place that wires up the training recipe (config-driven via the ``DEEP_*``
 constants in :mod:`eeg_mi.config`):
 
 * **Adam**, lr 1e-3, batch 64, cross-entropy.
-* **Validation set = the held-out test session (E) itself**, with the
+* **Validation set = the caller-supplied ``valid_set``** (a stratified split of
+  the *training* session for both the within-subject and LOSO runners), with the
   best-validation-accuracy weights restored (``EarlyStopping``, patience 100).
+  It falls back to ``eval_set`` only when no ``valid_set`` is given.
 * **ReduceLROnPlateau** on validation loss (factor 0.9, patience 20, min 1e-4).
 
 The experiment runner and notebooks call a single :func:`train_deep` for
@@ -36,8 +38,9 @@ def make_classifier(model, valid_set, *, max_epochs, lr, weight_decay,
                     batch_size, patience, device):
     """Build the ``EEGClassifier`` around an (already constructed) ``model``.
 
-    ``valid_set`` is a ``skorch`` ``Dataset`` wrapping the held-out **test
-    session** — validation and checkpointing both run on it. The best epoch by
+    ``valid_set`` is a ``skorch`` ``Dataset`` wrapping the validation split —
+    a stratified slice of the *training* session, not the test session, for both
+    protocols — on which validation and checkpointing both run. The best epoch by
     **validation accuracy** is restored via ``EarlyStopping(load_best=True)``.
     """
     import torch
@@ -82,14 +85,14 @@ def make_classifier(model, valid_set, *, max_epochs, lr, weight_decay,
 def train_deep(train_set, eval_set, model_name, *, max_epochs=None, lr=None,
                weight_decay=None, batch_size=None, patience=None, seed=None,
                device=None, valid_set=None):
-    """Build, seed and fit a deep model on session T, validating on session E.
+    """Build, seed and fit a deep model on the training set, validating on ``valid_set``.
 
     ``train_set`` / ``eval_set`` are ``(X, y)`` array tuples from
     :func:`eeg_mi.data.load_subject_windows` (``X`` shaped ``(n_trials, 22, 1125)``).
-    Validation / checkpointing happen on ``valid_set`` when supplied, otherwise
-    on ``eval_set`` so the fitted classifier already carries its best-accuracy
-    weights. All hyper-parameters default to the ``DEEP_*`` values in
-    :mod:`eeg_mi.config`.
+    Validation / checkpointing happen on ``valid_set`` when supplied — the
+    runners pass a stratified split of the training session, keeping the test
+    session leakage-free — otherwise they fall back to ``eval_set``. All
+    hyper-parameters default to the ``DEEP_*`` values in :mod:`eeg_mi.config`.
 
     Returns
     -------
