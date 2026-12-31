@@ -56,7 +56,7 @@ def make_classifier(model, valid_set, *, max_epochs, lr, weight_decay,
         optimizer=torch.optim.Adam,
         optimizer__lr=lr,
         optimizer__weight_decay=weight_decay,
-        # Validate on the test session itself.
+        # Validate on the caller-supplied split (never the test session in the runners).
         train_split=predefined_split(valid_set),
         batch_size=batch_size,
         max_epochs=max_epochs,
